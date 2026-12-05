@@ -122,10 +122,37 @@ def stop_daemon() -> dict:
     return {"ok": True, "stopped": not is_daemon_running()}
 
 
-def _launch_pad(mode: str = "park", *, render_preview: str = "", theme_override: str = "", demo: bool = False) -> int:
+def _launch_overlay(mode: str = "direct", *, render_preview: str = "", demo: bool = False) -> int:
     if not render_preview and is_daemon_running():
         cmd = "toggle" if mode == "toggle" else mode
         resp = send_command(cmd)
+        if resp and resp.get("ok"):
+            return 0
+
+    if render_preview and not os.environ.get("QT_QPA_PLATFORM") and not os.environ.get("DISPLAY"):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+    from PyQt5 import QtWidgets
+    from .overlay import ScreenInkOverlay
+
+    cfg = load_config()
+    store = _open_store()
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["dx-ink"])
+    init_mode = "direct" if mode in ("toggle", "park", "screen", "overlay") else mode
+    ov = ScreenInkOverlay(store, bridge=ContextBridge(), cfg=cfg, standalone=True, initial_mode=init_mode)
+
+    if render_preview:
+        out = ov.render_overlay_preview(render_preview, demo=demo)
+        print(json.dumps({"ok": True, "rendered": str(out), "surface": "overlay"}, ensure_ascii=False))
+        return 0
+
+    ov.activate_on_active_monitor(init_mode)
+    return int(app.exec_())
+
+
+def _launch_board(mode: str = "park", *, render_preview: str = "", theme_override: str = "", demo: bool = False) -> int:
+    if not render_preview and is_daemon_running():
+        resp = send_command("board")
         if resp and resp.get("ok"):
             return 0
 
@@ -140,7 +167,7 @@ def _launch_pad(mode: str = "park", *, render_preview: str = "", theme_override:
         cfg["theme"] = theme_override
     store = _open_store()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["dx-ink"])
-    init_mode = "park" if mode == "toggle" else mode
+    init_mode = "park" if mode in ("toggle", "board") else mode
     win = InkPadWindow(store, bridge=ContextBridge(), cfg=cfg, standalone=True, initial_mode=init_mode)
 
     if render_preview:
@@ -173,16 +200,17 @@ def build_doctor() -> dict:
 
 def _print_help() -> None:
     print(
-        "DX Ink (dx i / dx ink / dx pad) — ADHD-first AI 手写脑洞停机坪\n\n"
+        "DX Ink (dx i / dx ink / dx pad) — 零窗口全屏透明 ADHD 屏幕直写墨水层\n\n"
         "常用命令:\n"
-        "  dx i                      呼出 / 隐藏手写板浮窗 (Super+Shift+I)\n"
-        "  dx i park|start|fidget|screen  直达对应 ADHD 模式\n"
+        "  dx i                           在当前屏幕上激活/收起全屏透明墨水层 (Super+Shift+I)\n"
+        "  dx i direct|start|fidget       直达透明直写 / 2分钟破冰 / 透明解压光轨\n"
+        "  dx i board                     打开独立 Paper/Obsidian 经典手写白板（可选）\n"
         "  dx i inbox [--all] [--json]    查看停泊盲盒与 AI 预答\n"
         "  dx i done <id>                 完成一条盲盒条目并记微胜利\n"
         "  dx i win [--add '...']         查看今日微胜利正向战报\n"
         "  dx i search <kw> [--json]      FTS5 搜索历史手写页\n"
-        "  dx i parse <png> [--mode ...]  命令行调用本地视觉 AI 解析手写图\n"
-        "  dx i wait -- <cmd...>          跑长命令期间切入解压锚，完成自动响铃提醒\n"
+        "  dx i parse <png> [--mode ...]  命令行调用本地视觉 AI 解析手写/圈屏图\n"
+        "  dx i wait -- <cmd...>          跑长命令期间在透明桌面划光轨解压，完成自动响铃\n"
         "  dx i tui                       打开终端盲盒与手写档案面板\n"
         "  dx i status / doctor [--json]  查看状态与硬件/AI自检\n"
         "  dx i setup / hotkey install    初始化运行时、热键与常驻守护进程"
@@ -197,14 +225,26 @@ def main(argv: list[str] | None = None) -> int:
 
     cmd, rest = args[0], args[1:]
 
-    if cmd in ("toggle", "popup", "park", "start", "fidget", "screen"):
+    if cmd in ("toggle", "overlay", "direct", "park", "start", "fidget", "screen"):
         p = argparse.ArgumentParser(prog=f"dx i {cmd}")
-        p.add_argument("--render-preview", default="", help="Render pad UI to PNG and exit")
+        p.add_argument("--render-preview", default="", help="Render transparent overlay preview PNG and exit")
+        p.add_argument("--demo", action="store_true", help="Populate sanitized demo strokes & IDE backdrop for preview")
+        ns = p.parse_args(rest)
+        return _launch_overlay(cmd, render_preview=ns.render_preview, demo=ns.demo)
+
+    if cmd in ("board", "popup"):
+        p = argparse.ArgumentParser(prog=f"dx i {cmd}")
+        p.add_argument("--render-preview", default="", help="Render classic pad UI to PNG and exit")
         p.add_argument("--theme", default="", choices=("", "paper", "obsidian"))
         p.add_argument("--demo", action="store_true", help="Populate sanitized demo focus & metrics for preview")
         ns = p.parse_args(rest)
-        target_mode = "toggle" if cmd in ("toggle", "popup") else cmd
-        return _launch_pad(target_mode, render_preview=ns.render_preview, theme_override=ns.theme, demo=ns.demo)
+        return _launch_board("park", render_preview=ns.render_preview, theme_override=ns.theme, demo=ns.demo)
+
+    if cmd == "toast":
+        msg = " ".join(rest).strip()
+        if msg and is_daemon_running():
+            send_command(f"toast:{msg}")
+        return 0
 
     if cmd == "status":
         p = argparse.ArgumentParser(prog="dx ink status")
@@ -338,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "parse":
         p = argparse.ArgumentParser(prog="dx i parse")
         p.add_argument("image", help="Path to handwriting/sketch PNG")
-        p.add_argument("--mode", default="park", choices=("park", "start", "screen"))
+        p.add_argument("--mode", default="direct", choices=("direct", "park", "start", "screen"))
         p.add_argument("--json", action="store_true")
         ns = p.parse_args(rest)
         _, ws_name, _ = ContextBridge().latest_workspace()

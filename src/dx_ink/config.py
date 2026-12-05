@@ -7,12 +7,17 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "theme": "paper",          # paper | obsidian
-    "grid": "dot",             # dot | lined | blank
+    "overlay_mode": True,       # True = seamless zero-window transparent screen ink; False = classic board
+    "default_ink": "redline",   # redline | ink (high-contrast haloed ink over any app)
+    "auto_catch_enabled": True,
+    "auto_catch_seconds": 1.5,  # auto-catch & dissolve after 1.5s pen lift
+    "context_padding_px": 150,  # screen context crop margin around strokes
+    "theme": "paper",           # paper | obsidian (used by classic board mode)
+    "grid": "dot",              # dot | lined | blank
     "sound_enabled": True,
     "auto_sync_note": True,
     "auto_sync_todo": True,
-    "drift_hours": 48,         # guilt-free auto-archive after 48h
+    "drift_hours": 48,          # guilt-free auto-archive after 48h
     "window_width": 980,
     "window_height": 640,
     "window_opacity": 0.97,

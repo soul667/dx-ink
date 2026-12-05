@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dx-ink"
-version = "0.1.0"
-description = "ADHD-first AI drawing tablet & thought parking pad for Linux and Dex (dx i / dx ink / dx pad)"
+version = "0.2.0"
+description = "Zero-window screen-native transparent AI ink layer & ADHD thought parking workflow for Linux and Dex (dx i / dx ink / dx pad)"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"

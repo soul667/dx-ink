@@ -156,7 +156,46 @@ def test_headless_pad_preview_render(tmp_path: Path, monkeypatch):
     from dx_ink.cli import main
 
     out_png = tmp_path / "preview.png"
-    rc = main(["popup", "--render-preview", str(out_png), "--theme", "paper"])
+    rc = main(["board", "--render-preview", str(out_png), "--theme", "paper", "--demo"])
     assert rc == 0
     assert out_png.is_file()
     assert out_png.stat().st_size > 5000
+
+
+def test_overlay_crop_and_headless_render(tmp_path: Path, monkeypatch):
+    pytest.importorskip("PyQt5")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("DX_INK_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("DX_INK_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    from dx_ink.cli import main
+    from dx_ink.overlay import ScreenInkOverlay, compute_crop_rect
+
+    s = Stroke(points=[StrokePoint(300, 200, 0.7), StrokePoint(420, 260, 0.8)])
+    cx, cy, cw, ch = compute_crop_rect([s], 1920, 1080, pad_x=150, pad_y=120, min_w=480, min_h=300)
+    assert cx == 120
+    assert cy == 80
+    assert cw >= 480
+    assert ch >= 300
+
+    out_png = tmp_path / "overlay.png"
+    rc = main(["overlay", "--render-preview", str(out_png), "--demo"])
+    assert rc == 0
+    assert out_png.is_file()
+    assert out_png.stat().st_size > 5000
+
+    # Verify auto-catch countdown sets deadline on stroke release and clears on dismiss
+    from PyQt5 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["dx-ink-test"])
+    ov = ScreenInkOverlay(InkStore(tmp_path / "state" / "ink.db"), standalone=False)
+    ov.auto_catch_enabled = True
+    ov.auto_catch_s = 1.5
+    ov._begin_point(200, 200, 0.7, 0.0, 0.0, False)
+    ov._move_point(260, 220, 0.75, 0.0, 0.0, False)
+    ov._end_point()
+    assert len(ov.strokes) == 1
+    assert ov._idle_deadline > 0.0
+    ov.dismiss_immediately()
+    assert len(ov.strokes) == 0
+    assert ov._idle_deadline == 0.0
+    _ = app

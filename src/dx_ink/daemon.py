@@ -1,4 +1,4 @@
-"""Pre-warmed PyQt5 daemon with Unix socket IPC for <20ms DX Ink toggle & wait-completion alerts."""
+"""Pre-warmed PyQt5 daemon with Unix socket IPC for <20ms seamless screen-native DX Ink toggle."""
 from __future__ import annotations
 
 import json
@@ -42,11 +42,11 @@ def is_daemon_running(state_dir: Path | None = None) -> bool:
 
 
 class InkDaemon:
-    """Keeps a hidden pre-warmed InkPadWindow resident for instant Super+Shift+I wakeup."""
+    """Keeps a hidden zero-window ScreenInkOverlay resident for instant Super+Shift+I wakeup."""
 
     def __init__(self, state_dir: Path | None = None):
         from PyQt5 import QtCore, QtWidgets
-        from .pad_window import InkPadWindow
+        from .overlay import ScreenInkOverlay
 
         self._QtCore = QtCore
         self._QtWidgets = QtWidgets
@@ -59,7 +59,8 @@ class InkDaemon:
 
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["dx-ink"])
         self.app.setQuitOnLastWindowClosed(False)
-        self.window = InkPadWindow(self.store, bridge=self.bridge, cfg=self.cfg, standalone=False)
+        self.overlay = ScreenInkOverlay(self.store, bridge=self.bridge, cfg=self.cfg, standalone=False)
+        self._board = None  # lazy-instantiated only if user explicitly requests `dx i board`
 
         class _BridgeSignaler(QtCore.QObject):
             commandReceived = QtCore.pyqtSignal(str)
@@ -67,22 +68,42 @@ class InkDaemon:
         self._signaler = _BridgeSignaler()
         self._signaler.commandReceived.connect(self._handle_gui_command)
 
+    def _get_board(self):
+        if self._board is None:
+            from .pad_window import InkPadWindow
+
+            self._board = InkPadWindow(self.store, bridge=self.bridge, cfg=self.cfg, standalone=False)
+        return self._board
+
     def _handle_gui_command(self, raw: str) -> None:
         cmd = raw.strip()
         if cmd == "toggle":
-            if self.window.isVisible():
-                self.window.hide()
+            if self.overlay.isVisible() and not self.overlay._dissolving:
+                if self.overlay.strokes:
+                    self.overlay.catch_and_dissolve(use_ai=True)
+                else:
+                    self.overlay.dismiss_immediately()
             else:
-                self.window.show_and_focus()
+                self.overlay.activate_on_active_monitor("direct")
         elif cmd == "show":
-            self.window.show_and_focus()
+            self.overlay.activate_on_active_monitor("direct")
         elif cmd == "hide":
-            self.window.hide()
-        elif cmd in ("park", "start", "fidget", "screen"):
-            self.window.show_and_focus(mode=cmd)
+            self.overlay.dismiss_immediately()
+        elif cmd in ("direct", "park", "screen", "start", "fidget"):
+            self.overlay.activate_on_active_monitor(cmd)
+        elif cmd == "board":
+            board = self._get_board()
+            if board.isVisible():
+                board.hide()
+            else:
+                board.show_and_focus("park")
+        elif cmd.startswith("toast:"):
+            msg = cmd.split(":", 1)[1].strip()
+            if msg:
+                self.overlay.toast.popup_message(msg)
         elif cmd.startswith("notify_done:"):
             msg = cmd.split(":", 1)[1].strip() or "后台任务完成，回来继续！"
-            self.window.notify_wait_complete(msg)
+            self.overlay.notify_wait_complete(msg)
         elif cmd == "quit":
             self._running = False
             self.app.quit()
@@ -118,7 +139,14 @@ class InkDaemon:
                     except OSError:
                         continue
                     if data == "status":
-                        resp = {"ok": True, "pid": os.getpid(), "visible": self.window.isVisible(), "mode": self.window.mode}
+                        resp = {
+                            "ok": True,
+                            "pid": os.getpid(),
+                            "surface": "overlay",
+                            "visible": self.overlay.isVisible(),
+                            "mode": self.overlay.mode,
+                            "auto_catch_s": self.overlay.auto_catch_s if self.overlay.auto_catch_enabled else 0,
+                        }
                     else:
                         self._signaler.commandReceived.emit(data or "toggle")
                         resp = {"ok": True, "command": data or "toggle"}
@@ -140,7 +168,6 @@ class InkDaemon:
         signal.signal(signal.SIGTERM, _stop)
         signal.signal(signal.SIGINT, _stop)
 
-        # Keep Python responsive to SIGINT/SIGTERM inside Qt event loop
         pulse = self._QtCore.QTimer()
         pulse.setInterval(250)
         pulse.timeout.connect(lambda: None)

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dx-ink"
+version = "0.1.0"
+description = "ADHD-first AI drawing tablet & thought parking pad for Linux and Dex (dx i / dx ink / dx pad)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+dx-ink = "dx_ink.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

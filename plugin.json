@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "ink",
+  "name": "DX Ink",
+  "version": "0.1.0",
+  "description": "ADHD-first AI drawing tablet & thought parking pad: zero-friction scribble capture, stroke kinematics, single-task slash-through dopamine loop, fidget stimming anchor, and DX Note/Todo/AIProxy integration (dx i / dx ink / dx pad).",
+  "author": "DX Ink contributors",
+  "source": "local:dx-ink",
+  "license": "MIT",
+  "requires": {
+    "remote_helper": ">=1.3,<2",
+    "python": ">=3.10"
+  },
+  "entrypoints": {
+    "cli": {
+      "module": "dex_plugin.py",
+      "function": "register_cli"
+    }
+  },
+  "dependencies": {},
+  "permissions": [
+    "local.process",
+    "local.files.read",
+    "local.files.write",
+    "network",
+    "x-clipboard",
+    "x-screen-capture"
+  ],
+  "commands": []
+}
